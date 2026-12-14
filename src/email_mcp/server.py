@@ -4,6 +4,7 @@ from typing import Annotated, TypedDict
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
 from email_mcp.stores import open_store
