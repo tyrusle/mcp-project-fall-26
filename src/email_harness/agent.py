@@ -58,25 +58,82 @@ def main():
     chat_history = []
 
     try:
-        # TODO 7: implement the full agent loop in these five steps.
-        #
-        # Step 1: read a question and add it to the conversation history.
-        # Step 2: ask Gemini for a response.
-        # Step 3: show Gemini's text or find the tool calls in its response.
-        # Step 4: call each known MCP tool and prepare a response for each call.
-        # Step 5: add tool responses to chat_history and repeat until Gemini
-        #         returns text for the user.
-        #
-        # Hint 1: use client.models.generate_content with MODEL, chat_history,
-        #         SYSTEM_INSTRUCTION and gemini_tools; keep automatic function
-        #         calling disabled so this code runs the tools itself.
-        # Hint 2: a response can contain multiple function calls. Keep the
-        #         original candidate content in chat_history, and match each
-        #         function response to its name and call ID. Gemini 3 needs
-        #         the original function-call metadata preserved as well.
-        # Hint 3: call only names in known_tool_names through
-        #         mcp_client.call_tool, return errors as results Gemini can read,
-        #         and stop after at most five tool rounds.
-        raise NotImplementedError("TODO 7: fill in the agent loop in agent.py")
+        while True:
+            try:
+                question = input("You: ").strip()
+            except EOFError:
+                break
+
+            if not question:
+                continue
+            if question == "/exit":
+                break
+
+            chat_history.append(
+                {"role": "user", "parts": [{"text": question}]}
+            )
+
+            config = {
+                "system_instruction": SYSTEM_INSTRUCTION,
+                "tools": gemini_tools,
+                "automatic_function_calling": {"disable": True},
+            }
+
+            for _ in range(5):
+                response = client.models.generate_content(
+                    model=MODEL,
+                    contents=chat_history,
+                    config=config,
+                )
+
+                if not response.candidates:
+                    print("Gemini returned no response. Try again.")
+                    break
+
+                candidate_content = response.candidates[0].content
+                parts = getattr(candidate_content, "parts", None) or []
+                function_calls = [
+                    part.function_call
+                    for part in parts
+                    if getattr(part, "function_call", None)
+                ]
+
+                if not function_calls:
+                    if response.text:
+                        chat_history.append(candidate_content)
+                        print(f"Assistant: {response.text}")
+                    else:
+                        print("Gemini returned no response. Try again.")
+                    break
+
+                chat_history.append(candidate_content)
+                response_parts = []
+                for call in function_calls:
+                    name = call.name
+                    arguments = dict(call.args) if call.args else {}
+                    if name not in known_tool_names:
+                        tool_output = {"error": f"Unknown tool: {name}"}
+                    else:
+                        try:
+                            tool_output = mcp_client.call_tool(
+                                server_url, name, arguments
+                            )
+                        except Exception as error:
+                            tool_output = {"error": str(error)}
+
+                    response_parts.append(
+                        {
+                            "function_response": {
+                                "name": name,
+                                "response": tool_output,
+                                "id": call.id,
+                            }
+                        }
+                    )
+
+                chat_history.append({"role": "user", "parts": response_parts})
+            else:
+                print("Stopped after reaching the tool call limit.")
+
     finally:
         client.close()

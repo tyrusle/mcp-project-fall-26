@@ -27,34 +27,54 @@ def list_tools(server_url):
 
 
 def call_tool(server_url, tool_name, arguments):
-    """Call one MCP tool and return its structured result or an error."""
-    # TODO 8: call the named MCP tool and return its result.
-    # Hint 1: use async_helpers.run_async with async_helpers.async_call_tool,
-    #         passing server_url, tool_name and arguments.
-    # Hint 2: check result.is_error. The result content can have multiple
-    #         blocks, so implement a way to join their text for the error.
-    # Hint 3: prefer result.structured_content when it exists; otherwise join
-    #         text content and return it as {"result": ...}. Return failures as
-    #         {"error": ...}.
-    raise NotImplementedError("TODO 8: fill in call_tool in mcp_client.py")
+    result = async_helpers.run_async(
+        async_helpers.async_call_tool(server_url, tool_name, arguments)
+    )
+
+    texts = [
+        block.text
+        for block in getattr(result, "content", None) or []
+        if getattr(block, "text", None)
+    ]
+    joined_text = "\n".join(texts)
+
+    if getattr(result, "is_error", False):
+        return {"error": joined_text or f"Tool '{tool_name}' failed."}
+
+    if getattr(result, "structured_content", None) is not None:
+        return result.structured_content
+
+    return {"result": joined_text}
+
 
 
 def read_resource(server_url, resource_uri):
     """Read a text resource from an MCP server."""
-    # OPTIONAL TODO 9: read a text resource from the MCP server.
-    # Hint 1: use async_helpers.run_async with async_helpers.async_read_resource.
-    # Hint 2: result.contents can contain multiple blocks. Join their text;
-    #         implement this text-extraction logic yourself.
-    # Hint 3: raise ValueError if the resource has no text to return.
-    raise NotImplementedError("TODO 9 (optional): fill in read_resource in mcp_client.py")
+    result = async_helpers.run_async(
+        async_helpers.async_read_resource(server_url, resource_uri)
+    )
+    texts = [
+        block.text
+        for block in getattr(result, "contents", None) or []
+        if getattr(block, "text", None)
+    ]
+    if not texts:
+        raise ValueError(f"Resource '{resource_uri}' did not return text.")
+    return "\n".join(texts)
 
 
 def get_prompt(server_url, prompt_name, arguments=None):
     """Get a prompt from an MCP server and join its text messages."""
-    # OPTIONAL TODO 9: get a prompt from the MCP server.
-    # Hint 1: use async_helpers.run_async with async_helpers.async_get_prompt;
-    #         pass {} when arguments is None.
-    # Hint 2: collect the text from each message in result.messages and join
-    #         the parts with a blank line.
-    # Hint 3: raise ValueError if the prompt has no text messages.
-    raise NotImplementedError("TODO 9 (optional): fill in get_prompt in mcp_client.py")
+    result = async_helpers.run_async(
+        async_helpers.async_get_prompt(
+            server_url, prompt_name, arguments if arguments is not None else {}
+        )
+    )
+    texts = [
+        message.content.text
+        for message in getattr(result, "messages", None) or []
+        if getattr(getattr(message, "content", None), "text", None)
+    ]
+    if not texts:
+        raise ValueError(f"Prompt '{prompt_name}' did not return text.")
+    return "\n\n".join(texts)
